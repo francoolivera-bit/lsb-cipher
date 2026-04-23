@@ -1,0 +1,1056 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy"
+  content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' blob: data:; connect-src 'none'; frame-ancestors 'none';">
+<title>LSB · Esteganografía AES-256-GCM</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;700&family=Fraunces:opsz,wght@9..144,300;9..144,400;9..144,600;9..144,800&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #0a0b0d;
+    --bg-elev: #111316;
+    --bg-card: #15181c;
+    --border: #22262c;
+    --border-hot: #2d333a;
+    --ink: #e8e6e1;
+    --ink-dim: #8b8f96;
+    --ink-faint: #555961;
+    --accent: #a3ff3d;
+    --accent-soft: #a3ff3d22;
+    --warn: #ff6b4a;
+    --warn-soft: #ff6b4a15;
+    --mono: 'JetBrains Mono', ui-monospace, monospace;
+    --serif: 'Fraunces', 'Times New Roman', serif;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  html, body {
+    background: var(--bg);
+    color: var(--ink);
+    font-family: var(--mono);
+    font-size: 14px;
+    line-height: 1.6;
+    min-height: 100vh;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  body {
+    background-image:
+      radial-gradient(ellipse 80% 50% at 10% 0%, #a3ff3d08, transparent 60%),
+      radial-gradient(ellipse 60% 40% at 90% 100%, #ff6b4a08, transparent 60%),
+      linear-gradient(180deg, #0a0b0d 0%, #0a0b0d 100%);
+    background-attachment: fixed;
+  }
+
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    background-image: repeating-linear-gradient(0deg, transparent, transparent 2px, rgba(255,255,255,0.008) 2px, rgba(255,255,255,0.008) 3px);
+    z-index: 1;
+  }
+
+  .container {
+    max-width: 1280px;
+    margin: 0 auto;
+    padding: 48px 32px 96px;
+    position: relative;
+    z-index: 2;
+  }
+
+  /* HEADER */
+  header {
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    align-items: end;
+    gap: 32px;
+    padding-bottom: 28px;
+    border-bottom: 1px solid var(--border);
+    margin-bottom: 48px;
+  }
+
+  .logo {
+    font-family: var(--serif);
+    font-weight: 300;
+    font-size: 64px;
+    line-height: 0.85;
+    letter-spacing: -0.04em;
+    font-style: italic;
+  }
+
+  .logo em {
+    color: var(--accent);
+    font-style: normal;
+    font-weight: 800;
+  }
+
+  .tagline {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.25em;
+    color: var(--ink-dim);
+    padding-bottom: 8px;
+  }
+
+  .tagline .sep { color: var(--ink-faint); margin: 0 10px; }
+
+  .status-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 0.2em;
+    color: var(--ink-dim);
+    padding: 8px 12px;
+    border: 1px solid var(--border);
+    border-radius: 2px;
+    background: var(--bg-elev);
+  }
+
+  .dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--accent);
+    box-shadow: 0 0 8px var(--accent);
+    animation: pulse 2s ease-in-out infinite;
+  }
+
+  @keyframes pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.4; }
+  }
+
+  /* SPECS STRIP */
+  .specs {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 0;
+    margin-bottom: 48px;
+    border: 1px solid var(--border);
+    background: var(--bg-elev);
+  }
+
+  .spec {
+    padding: 18px 20px;
+    border-right: 1px solid var(--border);
+  }
+  .spec:last-child { border-right: none; }
+
+  .spec-label {
+    font-size: 9px;
+    text-transform: uppercase;
+    letter-spacing: 0.25em;
+    color: var(--ink-faint);
+    margin-bottom: 6px;
+  }
+
+  .spec-value {
+    font-size: 15px;
+    color: var(--ink);
+    font-weight: 500;
+  }
+
+  .spec-value .unit {
+    color: var(--ink-dim);
+    font-size: 11px;
+    font-weight: 400;
+    margin-left: 4px;
+  }
+
+  /* MAIN GRID */
+  .grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 24px;
+  }
+
+  .panel {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    padding: 28px;
+    position: relative;
+  }
+
+  .panel::before {
+    content: '';
+    position: absolute;
+    top: -1px; left: -1px;
+    width: 12px; height: 12px;
+    border-top: 1px solid var(--accent);
+    border-left: 1px solid var(--accent);
+  }
+  .panel::after {
+    content: '';
+    position: absolute;
+    bottom: -1px; right: -1px;
+    width: 12px; height: 12px;
+    border-bottom: 1px solid var(--accent);
+    border-right: 1px solid var(--accent);
+  }
+
+  .panel-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    margin-bottom: 24px;
+    padding-bottom: 16px;
+    border-bottom: 1px dashed var(--border-hot);
+  }
+
+  .panel-title {
+    font-family: var(--serif);
+    font-size: 28px;
+    font-weight: 400;
+    letter-spacing: -0.02em;
+  }
+
+  .panel-title em {
+    font-style: italic;
+    color: var(--accent);
+    font-weight: 300;
+  }
+
+  .panel-tag {
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 0.25em;
+    color: var(--ink-dim);
+  }
+
+  /* FORM */
+  .field { margin-bottom: 20px; }
+
+  label {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 0.22em;
+    color: var(--ink-dim);
+    margin-bottom: 8px;
+  }
+
+  label .hint {
+    color: var(--ink-faint);
+    text-transform: none;
+    letter-spacing: 0.05em;
+    font-size: 11px;
+  }
+
+  input[type="text"],
+  input[type="password"],
+  textarea {
+    width: 100%;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    color: var(--ink);
+    font-family: var(--mono);
+    font-size: 13px;
+    padding: 12px 14px;
+    outline: none;
+    transition: border-color 0.15s, background 0.15s;
+    border-radius: 0;
+  }
+
+  input[type="text"]:focus,
+  input[type="password"]:focus,
+  textarea:focus {
+    border-color: var(--accent);
+    background: #0d0f11;
+  }
+
+  textarea {
+    resize: vertical;
+    min-height: 110px;
+    line-height: 1.6;
+  }
+
+  .pwd-wrap {
+    position: relative;
+  }
+
+  .pwd-toggle {
+    position: absolute;
+    right: 10px;
+    top: 50%;
+    transform: translateY(-50%);
+    background: none;
+    border: none;
+    color: var(--ink-dim);
+    cursor: pointer;
+    font-family: var(--mono);
+    font-size: 10px;
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+    padding: 4px 8px;
+  }
+  .pwd-toggle:hover { color: var(--accent); }
+
+  /* DROPZONE */
+  .dropzone {
+    border: 1px dashed var(--border-hot);
+    background: var(--bg);
+    padding: 28px;
+    text-align: center;
+    cursor: pointer;
+    transition: border-color 0.15s, background 0.15s;
+    position: relative;
+  }
+  .dropzone:hover,
+  .dropzone.dragover {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+  }
+  .dropzone input { display: none; }
+  .dropzone-icon {
+    font-family: var(--mono);
+    font-size: 10px;
+    letter-spacing: 0.3em;
+    color: var(--ink-faint);
+    margin-bottom: 8px;
+  }
+  .dropzone-text {
+    font-size: 13px;
+    color: var(--ink-dim);
+  }
+  .dropzone-text strong {
+    color: var(--ink);
+    font-weight: 500;
+  }
+  .dropzone.has-file {
+    border-style: solid;
+    border-color: var(--accent);
+    background: var(--accent-soft);
+  }
+  .dropzone.has-file .dropzone-text strong { color: var(--accent); }
+
+  /* BUTTON */
+  .btn {
+    width: 100%;
+    display: inline-flex;
+    justify-content: center;
+    align-items: center;
+    gap: 10px;
+    padding: 16px 24px;
+    background: var(--accent);
+    color: #0a0b0d;
+    border: 1px solid var(--accent);
+    font-family: var(--mono);
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.28em;
+    text-transform: uppercase;
+    cursor: pointer;
+    transition: transform 0.1s, box-shadow 0.15s;
+    margin-top: 4px;
+  }
+  .btn:hover:not(:disabled) {
+    box-shadow: 0 0 0 3px var(--accent-soft);
+    transform: translateY(-1px);
+  }
+  .btn:active:not(:disabled) { transform: translateY(0); }
+  .btn:disabled {
+    opacity: 1;
+    cursor: not-allowed;
+    background: #1e2226;
+    color: var(--ink-faint);
+    border-color: var(--border);
+    box-shadow: none;
+  }
+
+  .btn-secondary {
+    background: transparent;
+    color: var(--ink);
+    border-color: var(--border-hot);
+  }
+  .btn-secondary:hover:not(:disabled) {
+    border-color: var(--accent);
+    color: var(--accent);
+    box-shadow: none;
+  }
+
+  /* OUTPUT */
+  .output {
+    margin-top: 20px;
+    padding: 16px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    font-size: 12px;
+    line-height: 1.7;
+    min-height: 60px;
+    word-break: break-word;
+  }
+
+  .output.ok { border-color: var(--accent); }
+  .output.err { border-color: var(--warn); background: var(--warn-soft); }
+
+  .output-label {
+    font-size: 9px;
+    text-transform: uppercase;
+    letter-spacing: 0.25em;
+    color: var(--ink-faint);
+    margin-bottom: 10px;
+    display: block;
+  }
+
+  .output .msg {
+    color: var(--ink);
+    white-space: pre-wrap;
+  }
+
+  .output .meta {
+    margin-top: 12px;
+    padding-top: 12px;
+    border-top: 1px dashed var(--border);
+    font-size: 10px;
+    color: var(--ink-dim);
+    display: flex;
+    flex-wrap: wrap;
+    gap: 16px;
+  }
+  .output .meta span strong {
+    color: var(--ink);
+    font-weight: 500;
+  }
+
+  .download-link {
+    display: inline-block;
+    margin-top: 12px;
+    padding: 10px 14px;
+    background: transparent;
+    color: var(--accent);
+    border: 1px solid var(--accent);
+    text-decoration: none;
+    font-size: 10px;
+    letter-spacing: 0.25em;
+    text-transform: uppercase;
+    transition: background 0.15s;
+  }
+  .download-link:hover {
+    background: var(--accent);
+    color: #0a0b0d;
+  }
+
+  .preview {
+    margin-top: 14px;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 12px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+  }
+  .preview img {
+    width: 64px;
+    height: 64px;
+    object-fit: cover;
+    border: 1px solid var(--border);
+  }
+  .preview-info {
+    font-size: 11px;
+    color: var(--ink-dim);
+    line-height: 1.5;
+  }
+  .preview-info strong {
+    display: block;
+    color: var(--ink);
+    font-weight: 500;
+    margin-bottom: 2px;
+  }
+
+  /* FOOTER */
+  footer {
+    margin-top: 64px;
+    padding-top: 24px;
+    border-top: 1px solid var(--border);
+    display: flex;
+    justify-content: space-between;
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 0.22em;
+    color: var(--ink-faint);
+  }
+
+  footer a { color: var(--ink-dim); text-decoration: none; }
+  footer a:hover { color: var(--accent); }
+
+  /* RESPONSIVE */
+  @media (max-width: 900px) {
+    .container { padding: 24px 16px 64px; }
+    header { grid-template-columns: 1fr; gap: 12px; }
+    .logo { font-size: 44px; }
+    .status-badge { justify-self: start; }
+    .specs { grid-template-columns: repeat(2, 1fr); }
+    .spec:nth-child(2) { border-right: none; }
+    .spec:nth-child(-n+2) { border-bottom: 1px solid var(--border); }
+    .grid { grid-template-columns: 1fr; }
+    .panel-title { font-size: 22px; }
+  }
+
+  /* ANIMATION on load */
+  .panel { animation: slideUp 0.6s cubic-bezier(0.2, 0.8, 0.2, 1) backwards; }
+  .panel:nth-child(1) { animation-delay: 0.15s; }
+  .panel:nth-child(2) { animation-delay: 0.3s; }
+  header { animation: slideUp 0.6s cubic-bezier(0.2, 0.8, 0.2, 1) backwards; }
+  .specs { animation: slideUp 0.6s cubic-bezier(0.2, 0.8, 0.2, 1) 0.1s backwards; }
+
+  @keyframes slideUp {
+    from { opacity: 0; transform: translateY(12px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+</style>
+</head>
+<body>
+<div class="container">
+
+  <header>
+    <div class="logo">LSB<em>.</em><br>cipher</div>
+    <div class="tagline">
+      Esteganografía <span class="sep">/</span>
+      AES-256-GCM <span class="sep">/</span>
+      PBKDF2 <span class="sep">/</span>
+      100% en el navegador
+    </div>
+    <div class="status-badge">
+      <span class="dot"></span>
+      <span>WebCrypto · Activo</span>
+    </div>
+  </header>
+
+  <div class="specs">
+    <div class="spec">
+      <div class="spec-label">Cifrado</div>
+      <div class="spec-value">AES-256-GCM</div>
+    </div>
+    <div class="spec">
+      <div class="spec-label">KDF</div>
+      <div class="spec-value">PBKDF2-SHA256 <span class="unit">· 200k iter</span></div>
+    </div>
+    <div class="spec">
+      <div class="spec-label">Salt / Nonce</div>
+      <div class="spec-value">16 / 12 <span class="unit">bytes</span></div>
+    </div>
+    <div class="spec">
+      <div class="spec-label">Portador</div>
+      <div class="spec-value">PNG · LSB RGB</div>
+    </div>
+  </div>
+
+  <div class="grid">
+
+    <!-- CODIFICAR -->
+    <section class="panel">
+      <div class="panel-header">
+        <h2 class="panel-title">Cifrar &amp; <em>ocultar</em></h2>
+        <span class="panel-tag">01 · Encode</span>
+      </div>
+
+      <div class="field">
+        <label for="enc-image">Imagen portadora <span class="hint">PNG recomendado</span></label>
+        <label class="dropzone" id="enc-dropzone" for="enc-image">
+          <div class="dropzone-icon">[ + ]  IMAGEN</div>
+          <div class="dropzone-text">Arrastra o <strong>selecciona un archivo</strong></div>
+          <input type="file" id="enc-image" accept="image/*">
+        </label>
+        <div id="enc-preview" class="preview" style="display:none;">
+          <img id="enc-preview-img" alt="">
+          <div class="preview-info">
+            <strong id="enc-preview-name"></strong>
+            <span id="enc-preview-meta"></span>
+          </div>
+        </div>
+      </div>
+
+      <div class="field">
+        <label for="enc-message">Mensaje <span class="hint" id="enc-msg-len">0 bytes</span></label>
+        <textarea id="enc-message" placeholder="Escribe aquí el texto que quieres ocultar…"></textarea>
+      </div>
+
+      <div class="field">
+        <label for="enc-password">Contraseña <span class="hint">elige una propia</span></label>
+        <div class="pwd-wrap">
+          <input type="password" id="enc-password" placeholder="••••••••••••" autocomplete="new-password">
+          <button type="button" class="pwd-toggle" data-target="enc-password">Ver</button>
+        </div>
+      </div>
+
+      <button class="btn" id="enc-btn" disabled>Cifrar y generar PNG</button>
+
+      <div id="enc-output" class="output" style="display:none;">
+        <span class="output-label">Resultado</span>
+        <div class="msg" id="enc-msg"></div>
+        <div class="meta" id="enc-meta"></div>
+        <a id="enc-download" class="download-link" download="stego.png" style="display:none;">↓ Descargar PNG</a>
+      </div>
+    </section>
+
+    <!-- DECODIFICAR -->
+    <section class="panel">
+      <div class="panel-header">
+        <h2 class="panel-title">Extraer &amp; <em>descifrar</em></h2>
+        <span class="panel-tag">02 · Decode</span>
+      </div>
+
+      <div class="field">
+        <label for="dec-image">Imagen con mensaje <span class="hint">PNG generado previamente</span></label>
+        <label class="dropzone" id="dec-dropzone" for="dec-image">
+          <div class="dropzone-icon">[ + ]  IMAGEN</div>
+          <div class="dropzone-text">Arrastra o <strong>selecciona un archivo</strong></div>
+          <input type="file" id="dec-image" accept="image/*">
+        </label>
+        <div id="dec-preview" class="preview" style="display:none;">
+          <img id="dec-preview-img" alt="">
+          <div class="preview-info">
+            <strong id="dec-preview-name"></strong>
+            <span id="dec-preview-meta"></span>
+          </div>
+        </div>
+      </div>
+
+      <div class="field">
+        <label for="dec-password">Contraseña <span class="hint">la misma del cifrado</span></label>
+        <div class="pwd-wrap">
+          <input type="password" id="dec-password" placeholder="••••••••••••" autocomplete="current-password">
+          <button type="button" class="pwd-toggle" data-target="dec-password">Ver</button>
+        </div>
+      </div>
+
+      <button class="btn" id="dec-btn" disabled>Descifrar mensaje</button>
+
+      <div id="dec-output" class="output" style="display:none;">
+        <span class="output-label">Mensaje descifrado</span>
+        <div class="msg" id="dec-msg"></div>
+        <div class="meta" id="dec-meta"></div>
+      </div>
+    </section>
+
+  </div>
+
+  <footer>
+    <div>Compatible con el script Python · mismo esquema</div>
+    <div>[ 4 | 16 | 12 | N ] &nbsp;·&nbsp; len · salt · nonce · ct+tag</div>
+  </footer>
+
+</div>
+
+<script>
+/* ============================================================
+   Esquema compatible con el script Python:
+   - AES-256-GCM
+   - PBKDF2-HMAC-SHA256, 200_000 iteraciones, salt de 16 bytes
+   - Nonce de 12 bytes
+   - Payload oculto: [4 bytes big-endian length][16 salt][12 nonce][ciphertext+tag]
+   - LSB en canales R,G,B (en ese orden, recorriendo la imagen fila por fila)
+   ============================================================ */
+
+const SALT_BYTES   = 16;
+const NONCE_BYTES  = 12;
+const KEY_BITS     = 256;
+const PBKDF2_ITERS = 600_000; // OWASP 2023: mínimo 600k iter para PBKDF2-SHA256
+const LEN_HEADER   = 4;
+
+/* ---------- Crypto primitives (Web Crypto API) ---------- */
+
+async function derivarClave(password, salt) {
+  const enc = new TextEncoder();
+  const baseKey = await crypto.subtle.importKey(
+    'raw',
+    enc.encode(password),
+    { name: 'PBKDF2' },
+    false,
+    ['deriveKey']
+  );
+  return crypto.subtle.deriveKey(
+    { name: 'PBKDF2', salt, iterations: PBKDF2_ITERS, hash: 'SHA-256' },
+    baseKey,
+    { name: 'AES-GCM', length: KEY_BITS },
+    false,
+    ['encrypt', 'decrypt']
+  );
+}
+
+async function cifrar(mensaje, password) {
+  const salt  = crypto.getRandomValues(new Uint8Array(SALT_BYTES));
+  const nonce = crypto.getRandomValues(new Uint8Array(NONCE_BYTES));
+  const key   = await derivarClave(password, salt);
+  const ct    = new Uint8Array(
+    await crypto.subtle.encrypt(
+      { name: 'AES-GCM', iv: nonce },
+      key,
+      new TextEncoder().encode(mensaje)
+    )
+  );
+  const out = new Uint8Array(salt.length + nonce.length + ct.length);
+  out.set(salt, 0);
+  out.set(nonce, salt.length);
+  out.set(ct, salt.length + nonce.length);
+  return out;
+}
+
+async function descifrar(blob, password) {
+  const salt  = blob.slice(0, SALT_BYTES);
+  const nonce = blob.slice(SALT_BYTES, SALT_BYTES + NONCE_BYTES);
+  const ct    = blob.slice(SALT_BYTES + NONCE_BYTES);
+  const key   = await derivarClave(password, salt);
+  const pt    = await crypto.subtle.decrypt(
+    { name: 'AES-GCM', iv: nonce },
+    key,
+    ct
+  );
+  return new TextDecoder().decode(pt);
+}
+
+/* ---------- Bit helpers ---------- */
+
+function bytesABits(bytes) {
+  const bits = new Uint8Array(bytes.length * 8);
+  for (let i = 0; i < bytes.length; i++) {
+    const b = bytes[i];
+    for (let j = 0; j < 8; j++) {
+      bits[i * 8 + j] = (b >> (7 - j)) & 1;
+    }
+  }
+  return bits;
+}
+
+function bitsABytes(bits) {
+  const bytes = new Uint8Array(bits.length / 8);
+  for (let i = 0; i < bytes.length; i++) {
+    let v = 0;
+    for (let j = 0; j < 8; j++) {
+      v = (v << 1) | bits[i * 8 + j];
+    }
+    bytes[i] = v;
+  }
+  return bytes;
+}
+
+/* ---------- LSB steganography on ImageData (RGB canales) ---------- */
+
+function escribirBitsEnImageData(imageData, bits) {
+  const d = imageData.data; // RGBA
+  const cap = (d.length / 4) * 3; // tres canales por píxel
+  if (bits.length > cap) {
+    throw new Error(`Payload = ${bits.length} bits, capacidad = ${cap} bits.`);
+  }
+  let bi = 0;
+  for (let p = 0; p < d.length; p += 4) {
+    if (bi < bits.length) { d[p]     = (d[p]     & 0xFE) | bits[bi++]; }
+    if (bi < bits.length) { d[p + 1] = (d[p + 1] & 0xFE) | bits[bi++]; }
+    if (bi < bits.length) { d[p + 2] = (d[p + 2] & 0xFE) | bits[bi++]; }
+    // alpha se deja intacto
+    if (bi >= bits.length) break;
+  }
+  return imageData;
+}
+
+function leerBitsDeImageData(imageData, cantidadBits) {
+  const d = imageData.data;
+  const bits = new Uint8Array(cantidadBits);
+  let bi = 0;
+  for (let p = 0; p < d.length && bi < cantidadBits; p += 4) {
+    if (bi < cantidadBits) bits[bi++] = d[p]     & 1;
+    if (bi < cantidadBits) bits[bi++] = d[p + 1] & 1;
+    if (bi < cantidadBits) bits[bi++] = d[p + 2] & 1;
+  }
+  return bits;
+}
+
+/* ---------- Header de longitud (big-endian uint32) ---------- */
+
+function uint32BE(n) {
+  const b = new Uint8Array(4);
+  b[0] = (n >>> 24) & 0xFF;
+  b[1] = (n >>> 16) & 0xFF;
+  b[2] = (n >>> 8)  & 0xFF;
+  b[3] = n & 0xFF;
+  return b;
+}
+
+function leerUint32BE(b) {
+  return ((b[0] << 24) | (b[1] << 16) | (b[2] << 8) | b[3]) >>> 0;
+}
+
+/* ---------- Image I/O ---------- */
+
+function archivoAImageData(file) {
+  // IMPORTANTE: aplanamos sobre un fondo opaco antes de leer el ImageData.
+  // Motivo: los píxeles con alpha=0 en PNGs con transparencia sufren
+  // premultiplicación al pasar por el canvas y sus LSB se perderían.
+  // Además el script Python hace .convert("RGB"), así que aquí replicamos
+  // esa misma idea forzando alpha=255 para todos los píxeles.
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      const c = document.createElement('canvas');
+      c.width = img.naturalWidth;
+      c.height = img.naturalHeight;
+      const ctx = c.getContext('2d');
+      // Fondo blanco opaco (equivalente a aplanar sobre blanco)
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, c.width, c.height);
+      ctx.drawImage(img, 0, 0);
+      const data = ctx.getImageData(0, 0, c.width, c.height);
+      // Forzamos alpha=255 en todos los píxeles para garantizar estabilidad
+      // de los LSB en R,G,B al reserializar el PNG.
+      const d = data.data;
+      for (let i = 3; i < d.length; i += 4) d[i] = 255;
+      URL.revokeObjectURL(url);
+      resolve({ imageData: data, width: c.width, height: c.height });
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('No se pudo leer la imagen.')); };
+    img.src = url;
+  });
+}
+
+function imageDataAPngBlob(imageData) {
+  return new Promise((resolve) => {
+    const c = document.createElement('canvas');
+    c.width = imageData.width;
+    c.height = imageData.height;
+    c.getContext('2d').putImageData(imageData, 0, 0);
+    c.toBlob((blob) => resolve(blob), 'image/png');
+  });
+}
+
+/* ---------- UI wiring ---------- */
+
+const $ = (id) => document.getElementById(id);
+
+// Helper XSS-safe: renderiza metadatos sin innerHTML
+function setMetaSegura(el, items) {
+  el.innerHTML = '';
+  items.forEach(([label, value]) => {
+    const span = document.createElement('span');
+    const strong = document.createElement('strong');
+    strong.textContent = label + ':';
+    span.appendChild(strong);
+    span.appendChild(document.createTextNode(' ' + value));
+    el.appendChild(span);
+  });
+}
+
+// Password show/hide
+document.querySelectorAll('.pwd-toggle').forEach(btn => {
+  btn.addEventListener('click', () => {
+    const input = $(btn.dataset.target);
+    if (input.type === 'password') { input.type = 'text'; btn.textContent = 'Ocultar'; }
+    else { input.type = 'password'; btn.textContent = 'Ver'; }
+  });
+});
+
+// Mensaje char counter
+$('enc-message').addEventListener('input', (e) => {
+  const bytes = new TextEncoder().encode(e.target.value).length;
+  $('enc-msg-len').textContent = `${bytes} bytes`;
+});
+
+// Generic dropzone UX
+function setupDropzone(zoneId, inputId, onFile) {
+  const zone = $(zoneId);
+  const input = $(inputId);
+  ['dragenter','dragover'].forEach(ev => zone.addEventListener(ev, (e) => {
+    e.preventDefault(); e.stopPropagation(); zone.classList.add('dragover');
+  }));
+  ['dragleave','drop'].forEach(ev => zone.addEventListener(ev, (e) => {
+    e.preventDefault(); e.stopPropagation(); zone.classList.remove('dragover');
+  }));
+  zone.addEventListener('drop', (e) => {
+    const f = e.dataTransfer.files[0];
+    if (f) { input.files = e.dataTransfer.files; onFile(f); }
+  });
+  input.addEventListener('change', () => {
+    if (input.files[0]) onFile(input.files[0]);
+  });
+}
+
+// ---- ENCODE side ----
+let encFile = null;
+let encMeta = null;
+
+const TIPOS_IMG_VALIDOS = ['image/png', 'image/jpeg', 'image/webp', 'image/bmp', 'image/gif'];
+const TAM_MAX_IMG = 50 * 1024 * 1024; // 50 MB
+
+function validarArchivo(file) {
+  if (!TIPOS_IMG_VALIDOS.includes(file.type)) {
+    throw new Error(`Tipo de archivo no permitido: "${file.type}". Use PNG, JPEG, WebP o BMP.`);
+  }
+  if (file.size > TAM_MAX_IMG) {
+    throw new Error(`Imagen demasiado grande (${(file.size/1024/1024).toFixed(1)} MB). Máximo 50 MB.`);
+  }
+}
+
+setupDropzone('enc-dropzone', 'enc-image', async (file) => {
+  try {
+    validarArchivo(file);
+    encFile = file;
+    const { imageData, width, height } = await archivoAImageData(file);
+    encMeta = { imageData, width, height };
+    const cap = Math.floor((width * height * 3) / 8);
+    $('enc-preview').style.display = 'flex';
+    $('enc-preview-img').src = URL.createObjectURL(file);
+    $('enc-preview-name').textContent = file.name;
+    $('enc-preview-meta').textContent = `${width}×${height} px · capacidad ≈ ${cap.toLocaleString()} bytes`;
+    $('enc-dropzone').classList.add('has-file');
+    validarEnc();
+  } catch (err) {
+    mostrarErrorEnc(err.message);
+  }
+});
+
+const MAX_MSG_BYTES = 1_048_576; // 1 MB máximo por mensaje
+
+function validarEnc() {
+  const msgBytes = new TextEncoder().encode($('enc-message').value).length;
+  const ok = encMeta && msgBytes > 0 && msgBytes <= MAX_MSG_BYTES && $('enc-password').value.length > 0;
+  $('enc-btn').disabled = !ok;
+}
+['enc-message','enc-password'].forEach(id => $(id).addEventListener('input', validarEnc));
+
+function mostrarErrorEnc(msg) {
+  const out = $('enc-output');
+  out.style.display = 'block';
+  out.classList.remove('ok'); out.classList.add('err');
+  $('enc-msg').textContent = '✗ ' + msg;
+  $('enc-meta').innerHTML = '';
+  $('enc-download').style.display = 'none';
+}
+
+$('enc-btn').addEventListener('click', async () => {
+  const btn = $('enc-btn');
+  const mensaje  = $('enc-message').value;
+  const password = $('enc-password').value;
+  btn.disabled = true;
+  btn.textContent = 'Cifrando…';
+  try {
+    const payload = await cifrar(mensaje, password);
+    const header  = uint32BE(payload.length);
+    const bloque  = new Uint8Array(header.length + payload.length);
+    bloque.set(header, 0);
+    bloque.set(payload, header.length);
+    const bits = bytesABits(bloque);
+
+    // Necesitamos copia, getImageData devuelve datos vivos del canvas original
+    const copia = new ImageData(
+      new Uint8ClampedArray(encMeta.imageData.data),
+      encMeta.width,
+      encMeta.height
+    );
+    escribirBitsEnImageData(copia, bits);
+    const blob = await imageDataAPngBlob(copia);
+    const url = URL.createObjectURL(blob);
+
+    const cap = encMeta.width * encMeta.height * 3;
+    const out = $('enc-output');
+    out.style.display = 'block';
+    out.classList.remove('err'); out.classList.add('ok');
+    $('enc-msg').textContent = '✓ Mensaje cifrado e incrustado correctamente.';
+    setMetaSegura($('enc-meta'), [
+      ['Payload', payload.length + ' bytes'],
+      ['Bits usados', bits.length.toLocaleString() + ' / ' + cap.toLocaleString()],
+      ['Uso', (bits.length / cap * 100).toFixed(2) + '%']
+    ]);
+    const a = $('enc-download');
+    a.href = url;
+    a.download = 'stego_' + (encFile.name.replace(/\.[^.]+$/, '') || 'imagen') + '.png';
+    a.style.display = 'inline-block';
+  } catch (err) {
+    mostrarErrorEnc(err.message || String(err));
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Cifrar y generar PNG';
+    validarEnc();
+  }
+});
+
+// ---- DECODE side ----
+let decMeta = null;
+
+setupDropzone('dec-dropzone', 'dec-image', async (file) => {
+  try {
+    validarArchivo(file);
+    const { imageData, width, height } = await archivoAImageData(file);
+    decMeta = { imageData, width, height };
+    $('dec-preview').style.display = 'flex';
+    $('dec-preview-img').src = URL.createObjectURL(file);
+    $('dec-preview-name').textContent = file.name;
+    $('dec-preview-meta').textContent = `${width}×${height} px`;
+    $('dec-dropzone').classList.add('has-file');
+    validarDec();
+  } catch (err) {
+    mostrarErrorDec(err.message);
+  }
+});
+
+function validarDec() {
+  $('dec-btn').disabled = !(decMeta && $('dec-password').value.length > 0);
+}
+$('dec-password').addEventListener('input', validarDec);
+
+function mostrarErrorDec(msg) {
+  const out = $('dec-output');
+  out.style.display = 'block';
+  out.classList.remove('ok'); out.classList.add('err');
+  $('dec-msg').textContent = '✗ ' + msg;
+  $('dec-meta').innerHTML = '';
+}
+
+$('dec-btn').addEventListener('click', async () => {
+  const btn = $('dec-btn');
+  const password = $('dec-password').value;
+  btn.disabled = true;
+  btn.textContent = 'Descifrando…';
+  try {
+    // Leer header de 32 bits
+    const bitsHeader = leerBitsDeImageData(decMeta.imageData, LEN_HEADER * 8);
+    const bytesHeader = bitsABytes(bitsHeader);
+    const payloadLen = leerUint32BE(bytesHeader);
+
+    const capacidadBits = (decMeta.width * decMeta.height * 3);
+    const totalBits = (LEN_HEADER + payloadLen) * 8;
+
+    if (payloadLen <= 0 || payloadLen > 10_000_000 || totalBits > capacidadBits) {
+      throw new Error('La imagen no contiene un payload válido (cabecera inconsistente).');
+    }
+
+    const todosLosBits = leerBitsDeImageData(decMeta.imageData, totalBits);
+    const bloque = bitsABytes(todosLosBits);
+    const payload = bloque.slice(LEN_HEADER, LEN_HEADER + payloadLen);
+
+    const mensaje = await descifrar(payload, password);
+
+    const out = $('dec-output');
+    out.style.display = 'block';
+    out.classList.remove('err'); out.classList.add('ok');
+    $('dec-msg').textContent = mensaje;
+    setMetaSegura($('dec-meta'), [
+      ['Payload leído', payloadLen + ' bytes'],
+      ['Mensaje', new TextEncoder().encode(mensaje).length + ' bytes'],
+      ['Autenticación', 'GCM · OK']
+    ]);
+  } catch (err) {
+    // AES-GCM lanza un OperationError genérico si la auth falla
+    const msg = (err && err.name === 'OperationError')
+      ? 'Contraseña incorrecta o imagen alterada (la verificación GCM falló).'
+      : (err.message || String(err));
+    mostrarErrorDec(msg);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Descifrar mensaje';
+    validarDec();
+  }
+});
+</script>
+</body>
+</html>

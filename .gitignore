@@ -1,0 +1,21 @@
+# Archivos temporales Python
+__pycache__/
+*.py[cod]
+*.pyo
+
+# Archivos de sistema
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Editores
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Archivos de prueba locales
+test_image.png
+
+# Skills (binarios internos)
+*.skill
